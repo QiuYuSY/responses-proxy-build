@@ -1,4 +1,4 @@
-name: Build patched responses-proxy (Linux ARM64)
+name: Build patched responses-proxy (Linux ARM64, glibc 2.28)
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Checkout build scripts
         uses: actions/checkout@v4
@@ -25,18 +25,22 @@ jobs:
         run: |
           python3 apply_namespace_tools_patch.py --repo upstream
 
-      - name: Install Rust
+      - name: Build inside AlmaLinux 8 (glibc 2.28)
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustc -V
-          cargo -V
-
-      - name: Build release
-        working-directory: upstream
-        run: |
-          cargo build --release --locked || cargo build --release
-          ls -lh target/release/responses-proxy
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD/upstream:/src" -w /src \
+            almalinux:8 bash -c '
+              set -euxo pipefail
+              dnf install -y --setopt=install_weak_deps=False \
+                gcc make curl tar gzip ca-certificates
+              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
+                | sh -s -- -y --profile minimal --default-toolchain stable
+              . "$HOME/.cargo/env"
+              rustc -V
+              cargo -V
+              cargo build --release --locked || cargo build --release
+              ls -lh target/release/responses-proxy
+            '
 
       - name: Package
         run: |
@@ -46,21 +50,32 @@ jobs:
           sha256sum dist/responses-proxy-linux-arm64 > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
 
+      - name: Verify binary runs on glibc 2.28
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD/dist:/dist:ro" \
+            almalinux:8 bash -c '
+              set -euxo pipefail
+              ldd --version | head -n 1
+              /dist/responses-proxy-linux-arm64 --help
+            '
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: responses-proxy-linux-arm64
+          name: responses-proxy-linux-arm64-glibc228
           path: dist/*
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: responses-proxy (Linux ARM64, namespace-tools patch) build ${{ github.run_number }}
+          name: responses-proxy (Linux ARM64, glibc 2.28, namespace-tools patch) build ${{ github.run_number }}
           body: |
             Patched responses-proxy for Codex `namespace` tools (node_repl / MCP tools).
 
             - Built from `QiuYuSY/responses-proxy` with `apply_namespace_tools_patch.py`
-            - Target: Linux ARM64 (aarch64), glibc toolchain from ubuntu-24.04-arm
+            - Compiled **inside AlmaLinux 8 (glibc 2.28)** on a native ARM64 runner
+            - Verified by running `--help` inside the same glibc 2.28 container
             - Binary: `responses-proxy-linux-arm64`
           files: dist/*
