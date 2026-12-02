@@ -1,0 +1,66 @@
+name: Build patched responses-proxy (Linux ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Checkout build scripts
+        uses: actions/checkout@v4
+
+      - name: Clone responses-proxy source
+        run: |
+          git clone --depth 1 https://github.com/QiuYuSY/responses-proxy.git upstream
+          ls -la upstream | head
+
+      - name: Apply namespace-tools patch
+        run: |
+          python3 apply_namespace_tools_patch.py --repo upstream
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc -V
+          cargo -V
+
+      - name: Build release
+        working-directory: upstream
+        run: |
+          cargo build --release --locked || cargo build --release
+          ls -lh target/release/responses-proxy
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp upstream/target/release/responses-proxy dist/responses-proxy-linux-arm64
+          chmod +x dist/responses-proxy-linux-arm64
+          sha256sum dist/responses-proxy-linux-arm64 > dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: responses-proxy-linux-arm64
+          path: dist/*
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: responses-proxy (Linux ARM64, namespace-tools patch) build ${{ github.run_number }}
+          body: |
+            Patched responses-proxy for Codex `namespace` tools (node_repl / MCP tools).
+
+            - Built from `QiuYuSY/responses-proxy` with `apply_namespace_tools_patch.py`
+            - Target: Linux ARM64 (aarch64), glibc toolchain from ubuntu-24.04-arm
+            - Binary: `responses-proxy-linux-arm64`
+          files: dist/*
