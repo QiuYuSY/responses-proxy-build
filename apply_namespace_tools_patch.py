@@ -163,47 +163,43 @@ def patch_request_tools(text):
                                 match item {
                                     crate::types::tool::NamespaceToolItem::Function(f) => {
                                         if allow_function {
-                                            if let Some(fname) = f.name.as_deref() {
-                                                let flat = crate::convert::tool_map::flatten(
-                                                    ns_name, fname,
-                                                );
-                                                converted.push(chat::ToolRequest::Function {
-                                                    function: chat::FunctionTool {
-                                                        name: flat,
-                                                        description: f.description.clone(),
-                                                        parameters: f.parameters.clone(),
-                                                        strict: f.strict,
-                                                    },
-                                                });
-                                            }
+                                            let flat = crate::convert::tool_map::flatten(
+                                                ns_name, &f.name,
+                                            );
+                                            converted.push(chat::ToolRequest::Function {
+                                                function: chat::FunctionTool {
+                                                    name: flat,
+                                                    description: f.description.clone(),
+                                                    parameters: f.parameters.clone(),
+                                                    strict: f.strict,
+                                                },
+                                            });
                                         }
                                     }
                                     crate::types::tool::NamespaceToolItem::Custom(c) => {
                                         if allow_custom {
-                                            if let Some(cname) = c.name.as_deref() {
-                                                let flat = crate::convert::tool_map::flatten(
-                                                    ns_name, cname,
-                                                );
-                                                converted.push(chat::ToolRequest::Custom {
-                                                    custom: chat::CustomTool {
-                                                        name: flat,
-                                                        description: c.description.clone(),
-                                                        format: c.format.as_ref().map(|f| match f {
-                                                            crate::types::tool::CustomToolFormat::Text(_) => {
-                                                                chat::CustomToolFormat::Text
+                                            let flat = crate::convert::tool_map::flatten(
+                                                ns_name, &c.name,
+                                            );
+                                            converted.push(chat::ToolRequest::Custom {
+                                                custom: chat::CustomTool {
+                                                    name: flat,
+                                                    description: c.description.clone(),
+                                                    format: c.format.as_ref().map(|f| match f {
+                                                        crate::types::tool::CustomToolFormat::Text(_) => {
+                                                            chat::CustomToolFormat::Text
+                                                        }
+                                                        crate::types::tool::CustomToolFormat::Grammar(g) => {
+                                                            chat::CustomToolFormat::Grammar {
+                                                                grammar: chat::Grammar {
+                                                                    definition: g.definition.clone(),
+                                                                    syntax: g.syntax.clone(),
+                                                                },
                                                             }
-                                                            crate::types::tool::CustomToolFormat::Grammar(g) => {
-                                                                chat::CustomToolFormat::Grammar {
-                                                                    grammar: chat::Grammar {
-                                                                        definition: g.definition.clone(),
-                                                                        syntax: g.syntax.clone(),
-                                                                    },
-                                                                }
-                                                            }
-                                                        }),
-                                                    },
-                                                });
-                                            }
+                                                        }
+                                                    }),
+                                                },
+                                            });
                                         }
                                     }
                                 }
