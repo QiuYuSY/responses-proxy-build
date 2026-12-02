@@ -157,48 +157,53 @@ def patch_request_tools(text):
                         }
                     }
                     crate::types::tool::ToolRequest::Namespace(ns) => {
+                        let ns_name = ns.name.as_deref().unwrap_or("");
                         if let Some(items) = ns.tools.as_ref() {
                             for item in items {
                                 match item {
                                     crate::types::tool::NamespaceToolItem::Function(f) => {
                                         if allow_function {
-                                            let flat = crate::convert::tool_map::flatten(
-                                                &ns.name, &f.name,
-                                            );
-                                            converted.push(chat::ToolRequest::Function {
-                                                function: chat::FunctionTool {
-                                                    name: flat,
-                                                    description: f.description.clone(),
-                                                    parameters: f.parameters.clone(),
-                                                    strict: f.strict,
-                                                },
-                                            });
+                                            if let Some(fname) = f.name.as_deref() {
+                                                let flat = crate::convert::tool_map::flatten(
+                                                    ns_name, fname,
+                                                );
+                                                converted.push(chat::ToolRequest::Function {
+                                                    function: chat::FunctionTool {
+                                                        name: flat,
+                                                        description: f.description.clone(),
+                                                        parameters: f.parameters.clone(),
+                                                        strict: f.strict,
+                                                    },
+                                                });
+                                            }
                                         }
                                     }
                                     crate::types::tool::NamespaceToolItem::Custom(c) => {
                                         if allow_custom {
-                                            let flat = crate::convert::tool_map::flatten(
-                                                &ns.name, &c.name,
-                                            );
-                                            converted.push(chat::ToolRequest::Custom {
-                                                custom: chat::CustomTool {
-                                                    name: flat,
-                                                    description: c.description.clone(),
-                                                    format: c.format.as_ref().map(|f| match f {
-                                                        crate::types::tool::CustomToolFormat::Text(_) => {
-                                                            chat::CustomToolFormat::Text
-                                                        }
-                                                        crate::types::tool::CustomToolFormat::Grammar(g) => {
-                                                            chat::CustomToolFormat::Grammar {
-                                                                grammar: chat::Grammar {
-                                                                    definition: g.definition.clone(),
-                                                                    syntax: g.syntax.clone(),
-                                                                },
+                                            if let Some(cname) = c.name.as_deref() {
+                                                let flat = crate::convert::tool_map::flatten(
+                                                    ns_name, cname,
+                                                );
+                                                converted.push(chat::ToolRequest::Custom {
+                                                    custom: chat::CustomTool {
+                                                        name: flat,
+                                                        description: c.description.clone(),
+                                                        format: c.format.as_ref().map(|f| match f {
+                                                            crate::types::tool::CustomToolFormat::Text(_) => {
+                                                                chat::CustomToolFormat::Text
                                                             }
-                                                        }
-                                                    }),
-                                                },
-                                            });
+                                                            crate::types::tool::CustomToolFormat::Grammar(g) => {
+                                                                chat::CustomToolFormat::Grammar {
+                                                                    grammar: chat::Grammar {
+                                                                        definition: g.definition.clone(),
+                                                                        syntax: g.syntax.clone(),
+                                                                    },
+                                                                }
+                                                            }
+                                                        }),
+                                                    },
+                                                });
+                                            }
                                         }
                                     }
                                 }
