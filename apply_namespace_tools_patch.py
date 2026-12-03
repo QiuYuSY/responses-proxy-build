@@ -70,6 +70,7 @@ pub fn flatten(namespace: &str, name: &str) -> String {
         .lock()
         .unwrap()
         .insert(flat.clone(), (namespace.to_string(), name.to_string()));
+    tracing::debug!("flattened namespaced tool: {namespace} / {name} -> {flat}");
     flat
 }
 
@@ -81,7 +82,10 @@ pub fn lookup(flat: &str) -> Option<(String, String)> {
 /// Split a chat tool name into `(name, namespace)` for a Responses item.
 pub fn split_flat(flat: &str) -> (String, Option<String>) {
     match lookup(flat) {
-        Some((namespace, name)) => (name, Some(namespace)),
+        Some((namespace, name)) => {
+            tracing::debug!("mapped tool call back: {flat} -> {namespace} / {name}");
+            (name, Some(namespace))
+        }
         None => (flat.to_string(), None),
     }
 }
@@ -158,17 +162,22 @@ def patch_request_tools(text):
                     }
                     crate::types::tool::ToolRequest::Namespace(ns) => {
                         let ns_name = ns.name.as_deref().unwrap_or("");
+                        // The default namespace holds native tools (shell, apply_patch, ...).
+                        // Keep their names untouched: codex dispatches them without a namespace.
+                        let default_ns = ns_name.is_empty() || ns_name == "functions";
                         if let Some(items) = ns.tools.as_ref() {
                             for item in items {
                                 match item {
                                     crate::types::tool::NamespaceToolItem::Function(f) => {
                                         if allow_function {
-                                            let flat = crate::convert::tool_map::flatten(
-                                                ns_name, &f.name,
-                                            );
+                                            let chat_name = if default_ns {
+                                                f.name.clone()
+                                            } else {
+                                                crate::convert::tool_map::flatten(ns_name, &f.name)
+                                            };
                                             converted.push(chat::ToolRequest::Function {
                                                 function: chat::FunctionTool {
-                                                    name: flat,
+                                                    name: chat_name,
                                                     description: f.description.clone(),
                                                     parameters: f.parameters.clone(),
                                                     strict: f.strict,
@@ -178,12 +187,14 @@ def patch_request_tools(text):
                                     }
                                     crate::types::tool::NamespaceToolItem::Custom(c) => {
                                         if allow_custom {
-                                            let flat = crate::convert::tool_map::flatten(
-                                                ns_name, &c.name,
-                                            );
+                                            let chat_name = if default_ns {
+                                                c.name.clone()
+                                            } else {
+                                                crate::convert::tool_map::flatten(ns_name, &c.name)
+                                            };
                                             converted.push(chat::ToolRequest::Custom {
                                                 custom: chat::CustomTool {
-                                                    name: flat,
+                                                    name: chat_name,
                                                     description: c.description.clone(),
                                                     format: c.format.as_ref().map(|f| match f {
                                                         crate::types::tool::CustomToolFormat::Text(_) => {
@@ -233,8 +244,10 @@ def patch_request_input_calls(text):
                 }'''
     new_fc = '''                InputItem::FunctionCall(fc) => {
                     let chat_name = match fc.namespace.as_deref() {
-                        Some(ns) => crate::convert::tool_map::flatten(ns, &fc.name),
-                        None => fc.name.clone(),
+                        Some(ns) if !ns.is_empty() && ns != "functions" => {
+                            crate::convert::tool_map::flatten(ns, &fc.name)
+                        }
+                        _ => fc.name.clone(),
                     };
                     pending_tool_calls.push(chat::ToolCallRequest::Function {
                         id: fc.call_id.clone(),
@@ -257,8 +270,10 @@ def patch_request_input_calls(text):
                 }'''
     new_ctc = '''                InputItem::CustomToolCall(ctc) => {
                     let chat_name = match ctc.namespace.as_deref() {
-                        Some(ns) => crate::convert::tool_map::flatten(ns, &ctc.name),
-                        None => ctc.name.clone(),
+                        Some(ns) if !ns.is_empty() && ns != "functions" => {
+                            crate::convert::tool_map::flatten(ns, &ctc.name)
+                        }
+                        _ => ctc.name.clone(),
                     };
                     pending_tool_calls.push(chat::ToolCallRequest::Function {
                         id: ctc.call_id.clone(),
