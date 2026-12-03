@@ -283,7 +283,60 @@ def patch_request_input_calls(text):
                         },
                     });
                 }'''
-    return replace_once(text, old_ctc, new_ctc, "request.rs：CustomToolCall 输入")
+    text = replace_once(text, old_ctc, new_ctc, "request.rs：CustomToolCall 输入")
+
+    # Second converter: items_to_chat_messages (12-space indentation)
+    old_fc2 = '''            InputItem::FunctionCall(fc) => {
+                pending_tool_calls.push(chat::ToolCallRequest::Function {
+                    id: fc.call_id.clone(),
+                    function: chat::ToolCallFunction {
+                        name: fc.name.clone(),
+                        arguments: fc.arguments.clone(),
+                    },
+                });
+            }'''
+    new_fc2 = '''            InputItem::FunctionCall(fc) => {
+                let chat_name = match fc.namespace.as_deref() {
+                    Some(ns) if !ns.is_empty() && ns != "functions" => {
+                        crate::convert::tool_map::flatten(ns, &fc.name)
+                    }
+                    _ => fc.name.clone(),
+                };
+                pending_tool_calls.push(chat::ToolCallRequest::Function {
+                    id: fc.call_id.clone(),
+                    function: chat::ToolCallFunction {
+                        name: chat_name,
+                        arguments: fc.arguments.clone(),
+                    },
+                });
+            }'''
+    text = replace_once(text, old_fc2, new_fc2, "request.rs：items_to_chat_messages FunctionCall")
+
+    old_ctc2 = '''            InputItem::CustomToolCall(ctc) => {
+                pending_tool_calls.push(chat::ToolCallRequest::Function {
+                    id: ctc.call_id.clone(),
+                    function: chat::ToolCallFunction {
+                        name: ctc.name.clone(),
+                        arguments: ctc.input.clone(),
+                    },
+                });
+            }'''
+    new_ctc2 = '''            InputItem::CustomToolCall(ctc) => {
+                let chat_name = match ctc.namespace.as_deref() {
+                    Some(ns) if !ns.is_empty() && ns != "functions" => {
+                        crate::convert::tool_map::flatten(ns, &ctc.name)
+                    }
+                    _ => ctc.name.clone(),
+                };
+                pending_tool_calls.push(chat::ToolCallRequest::Function {
+                    id: ctc.call_id.clone(),
+                    function: chat::ToolCallFunction {
+                        name: chat_name,
+                        arguments: ctc.input.clone(),
+                    },
+                });
+            }'''
+    return replace_once(text, old_ctc2, new_ctc2, "request.rs：items_to_chat_messages CustomToolCall")
 
 
 def patch_response(text):
@@ -452,7 +505,7 @@ def main():
         "convert.rs：注册 tool_map",
     )
 
-    print("补丁预检全部通过：6 处替换都精确命中。")
+    print("补丁预检全部通过：8 处替换都精确命中。")
     if args.dry_run:
         print("（dry-run，未写文件）")
         return
